@@ -55,20 +55,86 @@ URI_PREFIXES = {
     0x23: "urn:nfc:",
 }
 
+TRANSLATIONS = {
+    "de": {
+        "status_frame":        "Status",
+        "status_inactive":     "Inaktiv",
+        "status_waiting":      "Aktiv — warte auf NFC-Tag …",
+        "status_on_reader":    "Tag liegt auf …",
+        "status_no_reader":    "Kein NFC-Reader gefunden!",
+        "btn_start":           "▶  Starten",
+        "btn_stop":            "■  Stoppen",
+        "btn_clear":           "Log leeren",
+        "browser_frame":       "Browser",
+        "browser_default":     "Standard-Browser (Windows)",
+        "hint_default":        "Öffnet mit dem Windows-Standardbrowser",
+        "hint_new_tab":        "Öffnet in einem neuen Tab",
+        "log_frame":           "Scan-Protokoll",
+        "lang_label":          "Sprache:",
+        "reader_prefix":       "Reader: ",
+        "msg_ready":           "NFC URL Opener bereit — klicke ‘Starten’.",
+        "msg_no_pyscard":      "FEHLER: pyscard nicht installiert.\n  Bitte ausführen:  pip install pyscard",
+        "msg_no_pyscard_btn":  "pyscard fehlt — Installation notwendig.",
+        "msg_started":         "Scanner gestartet.",
+        "msg_stopped":         "Scanner gestoppt.",
+        "msg_no_reader_log":   "Kein NFC-Reader gefunden! Reader anschließen und erneut versuchen.",
+        "msg_tag_uid":         "Tag erkannt: UID = {uid}",
+        "msg_url":             "URL: {url}",
+        "msg_no_url":          "Keine URL auf diesem Tag gefunden.",
+        "msg_tag_removed":     "Tag entfernt.",
+        "msg_read_err":        "Lesefehler: {e}",
+        "msg_ndef_err":        "NDEF-Lesefehler: {e}",
+        "msg_browser_err":     "Browser-Fehler: {e}",
+        "msg_reader_err":      "Reader-Fehler: {e}",
+    },
+    "en": {
+        "status_frame":        "Status",
+        "status_inactive":     "Inactive",
+        "status_waiting":      "Active — waiting for NFC tag …",
+        "status_on_reader":    "Tag on reader …",
+        "status_no_reader":    "No NFC reader found!",
+        "btn_start":           "▶  Start",
+        "btn_stop":            "■  Stop",
+        "btn_clear":           "Clear log",
+        "browser_frame":       "Browser",
+        "browser_default":     "Default browser (Windows)",
+        "hint_default":        "Opens with the Windows default browser",
+        "hint_new_tab":        "Opens in a new tab",
+        "log_frame":           "Scan log",
+        "lang_label":          "Language:",
+        "reader_prefix":       "Reader: ",
+        "msg_ready":           "NFC URL Opener ready — click ‘Start’.",
+        "msg_no_pyscard":      "ERROR: pyscard not installed.\n  Please run:  pip install pyscard",
+        "msg_no_pyscard_btn":  "pyscard missing — installation required.",
+        "msg_started":         "Scanner started.",
+        "msg_stopped":         "Scanner stopped.",
+        "msg_no_reader_log":   "No NFC reader found! Connect reader and try again.",
+        "msg_tag_uid":         "Tag detected: UID = {uid}",
+        "msg_url":             "URL: {url}",
+        "msg_no_url":          "No URL found on this tag.",
+        "msg_tag_removed":     "Tag removed.",
+        "msg_read_err":        "Read error: {e}",
+        "msg_ndef_err":        "NDEF read error: {e}",
+        "msg_browser_err":     "Browser error: {e}",
+        "msg_reader_err":      "Reader error: {e}",
+    },
+}
+
+LANG_OPTIONS = {"Deutsch": "de", "English": "en"}
+BROWSER_DEFAULT = "__default__"
+
 
 def parse_ndef_url(data):
-    """Walk NTAG TLV structure and return first URI record payload."""
     i = 0
     while i < len(data):
         tlv_type = data[i]
         i += 1
-        if tlv_type == 0xFE:  # Terminator
+        if tlv_type == 0xFE:
             break
-        if tlv_type == 0x00:  # Null padding
+        if tlv_type == 0x00:
             continue
         if i >= len(data):
             break
-        # Read length (supports 3-byte extended length)
         length = data[i]
         i += 1
         if length == 0xFF:
@@ -76,26 +142,23 @@ def parse_ndef_url(data):
                 break
             length = (data[i] << 8) | data[i + 1]
             i += 2
-        if tlv_type == 0x03:  # NDEF Message TLV
+        if tlv_type == 0x03:
             return _parse_ndef_records(data[i: i + length])
-        i += length  # skip unknown TLV value
+        i += length
     return None
 
 
 def _parse_ndef_records(data):
-    """Parse NDEF records and return the first URI string found."""
     i = 0
     while i < len(data):
         if i >= len(data):
             break
-        header = data[i]
-        i += 1
-        tnf        = header & 0x07
-        il         = (header >> 3) & 0x01
-        sr         = (header >> 4) & 0x01
+        header = data[i];  i += 1
+        tnf = header & 0x07
+        il  = (header >> 3) & 0x01
+        sr  = (header >> 4) & 0x01
 
-        if i >= len(data):
-            break
+        if i >= len(data): break
         type_len = data[i];  i += 1
 
         if sr:
@@ -113,19 +176,16 @@ def _parse_ndef_records(data):
 
         if i + type_len > len(data): break
         rec_type = data[i: i + type_len]
-        i += type_len + id_len  # skip type + optional ID
+        i += type_len + id_len
 
         if i + payload_len > len(data): break
         payload = data[i: i + payload_len]
         i += payload_len
 
-        # Well-Known URI record (TNF=1, Type='U' = 0x55)
         if tnf == 0x01 and rec_type == [0x55] and payload:
             prefix = URI_PREFIXES.get(payload[0], "")
-            uri = prefix + bytes(payload[1:]).decode("utf-8", errors="replace")
-            return uri
+            return prefix + bytes(payload[1:]).decode("utf-8", errors="replace")
 
-        # Well-Known Text record — return text if it looks like a URL
         if tnf == 0x01 and rec_type == [0x54] and payload:
             lang_len = payload[0] & 0x3F
             text = bytes(payload[1 + lang_len:]).decode("utf-8", errors="replace")
@@ -136,7 +196,6 @@ def _parse_ndef_records(data):
 
 
 class _CardHandler(CardObserver):
-    """Receives card-insert / card-remove events from pyscard CardMonitor."""
     def __init__(self, app):
         self._app = app
 
@@ -152,24 +211,27 @@ class NFCURLOpener:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("NFC URL Opener")
-        self.root.geometry("540x420")
+        self.root.geometry("560x460")
         self.root.resizable(True, True)
-        self.root.minsize(420, 340)
+        self.root.minsize(430, 370)
 
-        self._monitor = None
-        self._handler = None
-        self._browsers = self._detect_browsers()  # {display_name: path_or_None}
+        self._lang     = "de"
+        self._monitor  = None
+        self._handler  = None
+        self._browsers = self._detect_browsers()
 
         self._build_ui()
 
         if not PYSCARD_AVAILABLE:
-            self._log(
-                "FEHLER: pyscard nicht installiert.\n"
-                "  Bitte führe im Terminal aus:  pip install pyscard",
-                "error",
-            )
+            self._log(self._t("msg_no_pyscard"), "error")
         else:
-            self._log("NFC URL Opener bereit — klicke 'Starten'.", "info")
+            self._log(self._t("msg_ready"), "info")
+
+    # ---------------------------------------------------------------- i18n --
+
+    def _t(self, key: str, **kwargs) -> str:
+        text = TRANSLATIONS.get(self._lang, TRANSLATIONS["de"]).get(key, key)
+        return text.format(**kwargs) if kwargs else text
 
     # ------------------------------------------------------------------ UI --
 
@@ -180,68 +242,103 @@ class NFCURLOpener:
         main = ttk.Frame(self.root, padding=10)
         main.grid(sticky="nsew")
         main.columnconfigure(0, weight=1)
-        main.rowconfigure(3, weight=1)
+        main.rowconfigure(4, weight=1)
 
-        # --- Status bar ---
-        sf = ttk.LabelFrame(main, text="Status", padding=6)
-        sf.grid(row=0, sticky="ew", pady=(0, 6))
-        sf.columnconfigure(1, weight=1)
+        # --- Status ---
+        self._sf = ttk.LabelFrame(main, text=self._t("status_frame"), padding=6)
+        self._sf.grid(row=0, sticky="ew", pady=(0, 6))
+        self._sf.columnconfigure(1, weight=1)
 
-        self._dot_canvas = tk.Canvas(sf, width=20, height=20, highlightthickness=0)
+        self._dot_canvas = tk.Canvas(self._sf, width=20, height=20, highlightthickness=0)
         self._dot_canvas.grid(row=0, column=0, padx=(0, 8))
         self._dot = self._dot_canvas.create_oval(3, 3, 17, 17, fill="#888888", outline="")
 
-        self._status_lbl  = ttk.Label(sf, text="Inaktiv", font=("Segoe UI", 10))
+        self._status_lbl = ttk.Label(self._sf, text=self._t("status_inactive"), font=("Segoe UI", 10))
         self._status_lbl.grid(row=0, column=1, sticky="w")
 
-        self._reader_lbl = ttk.Label(sf, text="", font=("Segoe UI", 8), foreground="#555555")
+        self._reader_lbl = ttk.Label(self._sf, text="", font=("Segoe UI", 8), foreground="#555555")
         self._reader_lbl.grid(row=1, column=0, columnspan=2, sticky="w")
 
-        # --- Buttons ---
+        # --- Buttons + language ---
         bf = ttk.Frame(main)
         bf.grid(row=1, sticky="ew", pady=(0, 6))
+        bf.columnconfigure(3, weight=1)
 
-        self._btn_start = ttk.Button(bf, text="▶  Starten",  command=self.start, width=14)
+        self._btn_start = ttk.Button(bf, text=self._t("btn_start"), command=self.start, width=14)
         self._btn_start.grid(row=0, column=0, padx=(0, 4))
 
-        self._btn_stop  = ttk.Button(bf, text="■  Stoppen", command=self.stop,  width=14, state="disabled")
+        self._btn_stop = ttk.Button(bf, text=self._t("btn_stop"), command=self.stop, width=14, state="disabled")
         self._btn_stop.grid(row=0, column=1, padx=(0, 4))
 
-        ttk.Button(bf, text="Log leeren", command=self._clear_log, width=12).grid(row=0, column=2)
+        self._btn_clear = ttk.Button(bf, text=self._t("btn_clear"), command=self._clear_log, width=12)
+        self._btn_clear.grid(row=0, column=2)
+
+        # Language selector — right-aligned in the button row
+        self._lang_label = ttk.Label(bf, text=self._t("lang_label"), font=("Segoe UI", 8))
+        self._lang_label.grid(row=0, column=4, padx=(8, 4))
+
+        self._lang_var = tk.StringVar(value="Deutsch")
+        lang_combo = ttk.Combobox(
+            bf, textvariable=self._lang_var,
+            values=list(LANG_OPTIONS.keys()), state="readonly", width=9
+        )
+        lang_combo.grid(row=0, column=5)
+        lang_combo.bind("<<ComboboxSelected>>", self._on_lang_changed)
 
         # --- Browser selector ---
-        bsf = ttk.LabelFrame(main, text="Browser", padding=6)
-        bsf.grid(row=2, sticky="ew", pady=(0, 6))
-        bsf.columnconfigure(1, weight=1)
+        self._bsf = ttk.LabelFrame(main, text=self._t("browser_frame"), padding=6)
+        self._bsf.grid(row=2, sticky="ew", pady=(0, 6))
+        self._bsf.columnconfigure(1, weight=1)
 
-        self._browser_var = tk.StringVar()
-        browser_names = list(self._browsers.keys())
+        self._browser_idx = 0  # selection stored as index, survives language change
         self._browser_combo = ttk.Combobox(
-            bsf, textvariable=self._browser_var,
-            values=browser_names, state="readonly", width=30
+            self._bsf, values=self._browser_display_names(),
+            state="readonly", width=30
         )
         self._browser_combo.grid(row=0, column=0, sticky="w")
-        self._browser_combo.set(browser_names[0])
+        self._browser_combo.current(0)
 
-        self._browser_hint = ttk.Label(bsf, text="", font=("Segoe UI", 8), foreground="#555555")
+        self._browser_hint = ttk.Label(self._bsf, text="", font=("Segoe UI", 8), foreground="#555555")
         self._browser_hint.grid(row=0, column=1, sticky="w", padx=(10, 0))
         self._browser_combo.bind("<<ComboboxSelected>>", self._on_browser_changed)
-        self._on_browser_changed()  # set initial hint
+        self._on_browser_changed()
 
         # --- Log ---
-        lf = ttk.LabelFrame(main, text="Scan-Protokoll", padding=5)
-        lf.grid(row=3, sticky="nsew")
-        lf.columnconfigure(0, weight=1)
-        lf.rowconfigure(0, weight=1)
+        self._lf = ttk.LabelFrame(main, text=self._t("log_frame"), padding=5)
+        self._lf.grid(row=4, sticky="nsew")
+        self._lf.columnconfigure(0, weight=1)
+        self._lf.rowconfigure(0, weight=1)
 
         self._log_box = scrolledtext.ScrolledText(
-            lf, height=12, font=("Consolas", 9), state="disabled", wrap="word"
+            self._lf, height=12, font=("Consolas", 9), state="disabled", wrap="word"
         )
         self._log_box.grid(sticky="nsew")
         self._log_box.tag_configure("info",    foreground="#111111")
         self._log_box.tag_configure("success", foreground="#006600")
         self._log_box.tag_configure("warning", foreground="#885500")
         self._log_box.tag_configure("error",   foreground="#aa0000")
+
+    # --------------------------------------------------------------- i18n UI --
+
+    def _on_lang_changed(self, _event=None):
+        self._lang = LANG_OPTIONS.get(self._lang_var.get(), "de")
+        self._apply_language()
+
+    def _apply_language(self):
+        self._sf.config(text=self._t("status_frame"))
+        self._btn_start.config(text=self._t("btn_start"))
+        self._btn_stop.config(text=self._t("btn_stop"))
+        self._btn_clear.config(text=self._t("btn_clear"))
+        self._lang_label.config(text=self._t("lang_label"))
+        self._bsf.config(text=self._t("browser_frame"))
+        self._lf.config(text=self._t("log_frame"))
+        # Rebuild browser combobox with translated default name, keep selection
+        idx = self._browser_combo.current()
+        self._browser_combo.config(values=self._browser_display_names())
+        self._browser_combo.current(max(0, idx))
+        self._on_browser_changed()
+
+    # ----------------------------------------------------------------- log --
 
     def _log(self, message: str, level: str = "info"):
         ts = datetime.now().strftime("%H:%M:%S")
@@ -255,25 +352,16 @@ class NFCURLOpener:
         self._log_box.delete("1.0", "end")
         self._log_box.config(state="disabled")
 
-    def _set_status(self, text: str, color: str):
+    def _set_status(self, key: str, color: str):
         self._dot_canvas.itemconfig(self._dot, fill=color)
-        self._status_lbl.config(text=text)
+        self._status_lbl.config(text=self._t(key))
 
-    def _on_browser_changed(self, _event=None):
-        name = self._browser_var.get()
-        path = self._browsers.get(name)
-        if path is None:
-            hint = "Öffnet mit dem Windows-Standardbrowser"
-        elif "firefox" in path.lower():
-            hint = "Öffnet in einem neuen Tab"
-        else:
-            hint = "Öffnet immer in einem neuen Tab"
-        self._browser_hint.config(text=hint)
+    # --------------------------------------------------------------- browser --
 
     @staticmethod
     def _detect_browsers() -> dict:
+        found = {BROWSER_DEFAULT: None}
         candidates = {
-            "Standard-Browser (Windows)": None,
             "Firefox": [
                 r"C:\Program Files\Mozilla Firefox\firefox.exe",
                 r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
@@ -291,46 +379,54 @@ class NFCURLOpener:
                 r"C:\Program Files (x86)\BraveSoftware\Brave-Browser\Application\brave.exe",
             ],
         }
-        found = {"Standard-Browser (Windows)": None}
         for name, paths in candidates.items():
-            if paths is None:
-                continue
             for path in paths:
                 if os.path.exists(path):
                     found[name] = path
                     break
         return found
 
+    def _browser_display_names(self) -> list:
+        names = []
+        for key in self._browsers:
+            names.append(self._t("browser_default") if key == BROWSER_DEFAULT else key)
+        return names
+
+    def _selected_browser_path(self):
+        idx = self._browser_combo.current()
+        key = list(self._browsers.keys())[max(0, idx)]
+        return self._browsers[key]
+
+    def _on_browser_changed(self, _event=None):
+        path = self._selected_browser_path()
+        hint_key = "hint_default" if path is None else "hint_new_tab"
+        self._browser_hint.config(text=self._t(hint_key))
+
     # --------------------------------------------------------- control -------
 
     def start(self):
         if not PYSCARD_AVAILABLE:
-            self._log("pyscard fehlt — Installation notwendig.", "error")
+            self._log(self._t("msg_no_pyscard_btn"), "error")
             return
-
-        # Check that at least one reader is present before starting
         try:
             available = readers()
         except Exception as e:
-            self._log(f"Reader-Fehler: {e}", "error")
+            self._log(self._t("msg_reader_err", e=e), "error")
             return
-
         if not available:
-            self._log("Kein NFC-Reader gefunden! Reader anschließen und erneut versuchen.", "error")
-            self._set_status("Kein NFC-Reader gefunden!", "#cc0000")
+            self._log(self._t("msg_no_reader_log"), "error")
+            self._set_status("status_no_reader", "#cc0000")
             return
 
-        reader_name = str(available[0])
-        self._reader_lbl.config(text=f"Reader: {reader_name}")
-
+        self._reader_lbl.config(text=self._t("reader_prefix") + str(available[0]))
         self._handler = _CardHandler(self)
         self._monitor = CardMonitor()
         self._monitor.addObserver(self._handler)
 
         self._btn_start.config(state="disabled")
         self._btn_stop.config(state="normal")
-        self._set_status("Aktiv — warte auf NFC-Tag …", "#009900")
-        self._log("Scanner gestartet.", "info")
+        self._set_status("status_waiting", "#009900")
+        self._log(self._t("msg_started"), "info")
 
     def stop(self):
         if self._monitor and self._handler:
@@ -343,14 +439,13 @@ class NFCURLOpener:
 
         self._btn_start.config(state="normal")
         self._btn_stop.config(state="disabled")
-        self._set_status("Inaktiv", "#888888")
+        self._set_status("status_inactive", "#888888")
         self._reader_lbl.config(text="")
-        self._log("Scanner gestoppt.", "info")
+        self._log(self._t("msg_stopped"), "info")
 
     # ------------------------------------------------- card event handlers ---
 
     def _on_card_added(self, card):
-        """Called in a worker thread when a tag is placed on the reader."""
         try:
             conn = card.createConnection()
             conn.connect()
@@ -358,53 +453,49 @@ class NFCURLOpener:
             data, sw1, sw2 = conn.transmit([0xFF, 0xCA, 0x00, 0x00, 0x00])
             if sw1 == 0x90 and sw2 == 0x00:
                 uid_str = toHexString(data)
-                self.root.after(0, lambda: self._log(f"Tag erkannt: UID = {uid_str}", "info"))
-                self.root.after(0, lambda: self._set_status("Tag liegt auf …", "#0055cc"))
+                self.root.after(0, lambda: self._log(self._t("msg_tag_uid", uid=uid_str), "info"))
+                self.root.after(0, lambda: self._set_status("status_on_reader", "#0055cc"))
 
                 url = self._read_ndef_url(conn)
                 if url:
-                    self.root.after(0, lambda u=url: self._log(f"URL: {u}", "success"))
+                    self.root.after(0, lambda u=url: self._log(self._t("msg_url", url=u), "success"))
                     self.root.after(0, lambda u=url: self._open_url(u))
                 else:
-                    self.root.after(0, lambda: self._log("Keine URL auf diesem Tag gefunden.", "warning"))
+                    self.root.after(0, lambda: self._log(self._t("msg_no_url"), "warning"))
 
             conn.disconnect()
         except Exception as e:
-            self.root.after(0, lambda e=e: self._log(f"Lesefehler: {e}", "error"))
+            self.root.after(0, lambda e=e: self._log(self._t("msg_read_err", e=e), "error"))
 
     def _on_card_removed(self):
-        """Called on the tkinter main thread when the tag is removed."""
-        self._log("Tag entfernt.", "info")
-        self._set_status("Aktiv — warte auf NFC-Tag …", "#009900")
+        self._log(self._t("msg_tag_removed"), "info")
+        self._set_status("status_waiting", "#009900")
 
     def _read_ndef_url(self, conn) -> str | None:
-        """Read pages from NTAG starting at page 4 and parse NDEF."""
         raw = []
         try:
             for start_page in range(4, 45, 4):
-                # READ BINARY: FF B0 00 <page> <16 bytes = 4 pages>
                 resp, sw1, sw2 = conn.transmit([0xFF, 0xB0, 0x00, start_page, 0x10])
                 if sw1 == 0x90 and sw2 == 0x00:
                     raw.extend(resp)
-                    if 0xFE in resp:  # terminator TLV found
+                    if 0xFE in resp:
                         break
                 else:
                     break
         except Exception as e:
-            self.root.after(0, lambda e=e: self._log(f"NDEF-Lesefehler: {e}", "warning"))
+            self.root.after(0, lambda e=e: self._log(self._t("msg_ndef_err", e=e), "warning"))
             return None
-
         return parse_ndef_url(raw) if raw else None
 
     def _open_url(self, url: str):
         try:
-            path = self._browsers.get(self._browser_var.get())
+            path = self._selected_browser_path()
             if path is None:
                 webbrowser.open(url)
             else:
                 subprocess.Popen([path, url])
         except Exception as e:
-            self.root.after(0, lambda e=e: self._log(f"Browser-Fehler: {e}", "error"))
+            self.root.after(0, lambda e=e: self._log(self._t("msg_browser_err", e=e), "error"))
 
 
 def main():
