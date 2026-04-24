@@ -6,6 +6,8 @@ A lightweight Windows desktop app that automatically opens URLs from NFC tags in
 
 NFC URL Opener listens for NTAG-based NFC cards placed on an ACR122U reader, reads the NDEF URL record, and immediately opens it in the browser of your choice. No configuration needed beyond starting the scanner.
 
+![NFC URL Opener screenshot](screenshots/sceenshot_1.png)
+
 ## Features
 
 - **Auto-open URLs** — detects NDEF URI and Text records, resolves all standard NFC Forum URI prefixes
