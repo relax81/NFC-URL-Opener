@@ -2,6 +2,8 @@ import tkinter as tk
 from tkinter import ttk, scrolledtext
 import threading
 import webbrowser
+import subprocess
+import os
 from datetime import datetime
 
 try:
@@ -156,6 +158,7 @@ class NFCURLOpener:
 
         self._monitor = None
         self._handler = None
+        self._browsers = self._detect_browsers()  # {display_name: path_or_None}
 
         self._build_ui()
 
@@ -177,7 +180,7 @@ class NFCURLOpener:
         main = ttk.Frame(self.root, padding=10)
         main.grid(sticky="nsew")
         main.columnconfigure(0, weight=1)
-        main.rowconfigure(2, weight=1)
+        main.rowconfigure(3, weight=1)
 
         # --- Status bar ---
         sf = ttk.LabelFrame(main, text="Status", padding=6)
@@ -206,9 +209,28 @@ class NFCURLOpener:
 
         ttk.Button(bf, text="Log leeren", command=self._clear_log, width=12).grid(row=0, column=2)
 
+        # --- Browser selector ---
+        bsf = ttk.LabelFrame(main, text="Browser", padding=6)
+        bsf.grid(row=2, sticky="ew", pady=(0, 6))
+        bsf.columnconfigure(1, weight=1)
+
+        self._browser_var = tk.StringVar()
+        browser_names = list(self._browsers.keys())
+        self._browser_combo = ttk.Combobox(
+            bsf, textvariable=self._browser_var,
+            values=browser_names, state="readonly", width=30
+        )
+        self._browser_combo.grid(row=0, column=0, sticky="w")
+        self._browser_combo.set(browser_names[0])
+
+        self._browser_hint = ttk.Label(bsf, text="", font=("Segoe UI", 8), foreground="#555555")
+        self._browser_hint.grid(row=0, column=1, sticky="w", padx=(10, 0))
+        self._browser_combo.bind("<<ComboboxSelected>>", self._on_browser_changed)
+        self._on_browser_changed()  # set initial hint
+
         # --- Log ---
         lf = ttk.LabelFrame(main, text="Scan-Protokoll", padding=5)
-        lf.grid(row=2, sticky="nsew")
+        lf.grid(row=3, sticky="nsew")
         lf.columnconfigure(0, weight=1)
         lf.rowconfigure(0, weight=1)
 
@@ -236,6 +258,48 @@ class NFCURLOpener:
     def _set_status(self, text: str, color: str):
         self._dot_canvas.itemconfig(self._dot, fill=color)
         self._status_lbl.config(text=text)
+
+    def _on_browser_changed(self, _event=None):
+        name = self._browser_var.get()
+        path = self._browsers.get(name)
+        if path is None:
+            hint = "Öffnet mit dem Windows-Standardbrowser"
+        elif "firefox" in path.lower():
+            hint = "Öffnet in einem neuen Tab"
+        else:
+            hint = "Öffnet immer in einem neuen Tab"
+        self._browser_hint.config(text=hint)
+
+    @staticmethod
+    def _detect_browsers() -> dict:
+        candidates = {
+            "Standard-Browser (Windows)": None,
+            "Firefox": [
+                r"C:\Program Files\Mozilla Firefox\firefox.exe",
+                r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
+            ],
+            "Google Chrome": [
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            ],
+            "Microsoft Edge": [
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            ],
+            "Brave": [
+                r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+                r"C:\Program Files (x86)\BraveSoftware\Brave-Browser\Application\brave.exe",
+            ],
+        }
+        found = {"Standard-Browser (Windows)": None}
+        for name, paths in candidates.items():
+            if paths is None:
+                continue
+            for path in paths:
+                if os.path.exists(path):
+                    found[name] = path
+                    break
+        return found
 
     # --------------------------------------------------------- control -------
 
@@ -334,7 +398,11 @@ class NFCURLOpener:
 
     def _open_url(self, url: str):
         try:
-            webbrowser.open(url)
+            path = self._browsers.get(self._browser_var.get())
+            if path is None:
+                webbrowser.open(url)
+            else:
+                subprocess.Popen([path, url])
         except Exception as e:
             self.root.after(0, lambda e=e: self._log(f"Browser-Fehler: {e}", "error"))
 
