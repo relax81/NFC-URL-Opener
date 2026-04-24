@@ -93,4 +93,4 @@ MIT
 
 ---
 
-*Vibe coded with [Claude Code](https://claude.ai/code)*
+*Vibe coded with [Claude Code](https://claude.ai/code)* ✨
