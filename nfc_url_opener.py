@@ -124,6 +124,15 @@ LANG_OPTIONS = {"Deutsch": "de", "English": "en"}
 BROWSER_DEFAULT = "__default__"
 
 
+def _detect_system_lang() -> str:
+    try:
+        import locale
+        code = locale.windows_locale.get(locale.getdefaultlocale()[0] or "", "")
+        return "de" if code.startswith("de") else "en"
+    except Exception:
+        return "en"
+
+
 def parse_ndef_url(data):
     i = 0
     while i < len(data):
@@ -215,7 +224,7 @@ class NFCURLOpener:
         self.root.resizable(True, True)
         self.root.minsize(430, 370)
 
-        self._lang     = "de"
+        self._lang     = _detect_system_lang()
         self._monitor  = None
         self._handler  = None
         self._browsers = self._detect_browsers()
@@ -277,7 +286,8 @@ class NFCURLOpener:
         self._lang_label = ttk.Label(bf, text=self._t("lang_label"), font=("Segoe UI", 8))
         self._lang_label.grid(row=0, column=4, padx=(8, 4))
 
-        self._lang_var = tk.StringVar(value="Deutsch")
+        default_lang_label = next(k for k, v in LANG_OPTIONS.items() if v == self._lang)
+        self._lang_var = tk.StringVar(value=default_lang_label)
         lang_combo = ttk.Combobox(
             bf, textvariable=self._lang_var,
             values=list(LANG_OPTIONS.keys()), state="readonly", width=9
