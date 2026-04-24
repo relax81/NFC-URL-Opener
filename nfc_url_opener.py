@@ -65,6 +65,7 @@ TRANSLATIONS = {
         "btn_start":           "▶  Starten",
         "btn_stop":            "■  Stoppen",
         "btn_clear":           "Log leeren",
+        "btn_erase":           "Tag löschen",
         "browser_frame":       "Browser",
         "browser_default":     "Standard-Browser (Windows)",
         "hint_default":        "Öffnet mit dem Windows-Standardbrowser",
@@ -86,6 +87,9 @@ TRANSLATIONS = {
         "msg_ndef_err":        "NDEF-Lesefehler: {e}",
         "msg_browser_err":     "Browser-Fehler: {e}",
         "msg_reader_err":      "Reader-Fehler: {e}",
+        "msg_erase_ok":        "Tag erfolgreich gelöscht.",
+        "msg_erase_err":       "Löschfehler: {e}",
+        "msg_erase_no_tag":    "Kein Tag auf dem Reader.",
     },
     "en": {
         "status_frame":        "Status",
@@ -96,6 +100,7 @@ TRANSLATIONS = {
         "btn_start":           "▶  Start",
         "btn_stop":            "■  Stop",
         "btn_clear":           "Clear log",
+        "btn_erase":           "Erase tag",
         "browser_frame":       "Browser",
         "browser_default":     "Default browser (Windows)",
         "hint_default":        "Opens with the Windows default browser",
@@ -117,11 +122,15 @@ TRANSLATIONS = {
         "msg_ndef_err":        "NDEF read error: {e}",
         "msg_browser_err":     "Browser error: {e}",
         "msg_reader_err":      "Reader error: {e}",
+        "msg_erase_ok":        "Tag erased successfully.",
+        "msg_erase_err":       "Erase error: {e}",
+        "msg_erase_no_tag":    "No tag on the reader.",
     },
 }
 
 LANG_OPTIONS = {"Deutsch": "de", "English": "en"}
 BROWSER_DEFAULT = "__default__"
+VERSION = "1.1.0"
 
 
 def _detect_system_lang() -> str:
@@ -219,15 +228,16 @@ class _CardHandler(CardObserver):
 class NFCURLOpener:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("NFC URL Opener")
+        self.root.title(f"NFC URL Opener v{VERSION}")
         self.root.geometry("560x460")
         self.root.resizable(True, True)
         self.root.minsize(430, 370)
 
-        self._lang     = _detect_system_lang()
-        self._monitor  = None
-        self._handler  = None
-        self._browsers = self._detect_browsers()
+        self._lang         = _detect_system_lang()
+        self._monitor      = None
+        self._handler      = None
+        self._current_card = None
+        self._browsers     = self._detect_browsers()
 
         self._build_ui()
 
@@ -271,7 +281,7 @@ class NFCURLOpener:
         # --- Buttons + language ---
         bf = ttk.Frame(main)
         bf.grid(row=1, sticky="ew", pady=(0, 6))
-        bf.columnconfigure(3, weight=1)
+        bf.columnconfigure(4, weight=1)
 
         self._btn_start = ttk.Button(bf, text=self._t("btn_start"), command=self.start, width=14)
         self._btn_start.grid(row=0, column=0, padx=(0, 4))
@@ -280,11 +290,14 @@ class NFCURLOpener:
         self._btn_stop.grid(row=0, column=1, padx=(0, 4))
 
         self._btn_clear = ttk.Button(bf, text=self._t("btn_clear"), command=self._clear_log, width=12)
-        self._btn_clear.grid(row=0, column=2)
+        self._btn_clear.grid(row=0, column=2, padx=(0, 4))
+
+        self._btn_erase = ttk.Button(bf, text=self._t("btn_erase"), command=self._erase_tag, width=14, state="disabled")
+        self._btn_erase.grid(row=0, column=3)
 
         # Language selector — right-aligned in the button row
         self._lang_label = ttk.Label(bf, text=self._t("lang_label"), font=("Segoe UI", 8))
-        self._lang_label.grid(row=0, column=4, padx=(8, 4))
+        self._lang_label.grid(row=0, column=5, padx=(8, 4))
 
         default_lang_label = next(k for k, v in LANG_OPTIONS.items() if v == self._lang)
         self._lang_var = tk.StringVar(value=default_lang_label)
@@ -292,7 +305,7 @@ class NFCURLOpener:
             bf, textvariable=self._lang_var,
             values=list(LANG_OPTIONS.keys()), state="readonly", width=9
         )
-        lang_combo.grid(row=0, column=5)
+        lang_combo.grid(row=0, column=6)
         lang_combo.bind("<<ComboboxSelected>>", self._on_lang_changed)
 
         # --- Browser selector ---
@@ -339,6 +352,7 @@ class NFCURLOpener:
         self._btn_start.config(text=self._t("btn_start"))
         self._btn_stop.config(text=self._t("btn_stop"))
         self._btn_clear.config(text=self._t("btn_clear"))
+        self._btn_erase.config(text=self._t("btn_erase"))
         self._lang_label.config(text=self._t("lang_label"))
         self._bsf.config(text=self._t("browser_frame"))
         self._lf.config(text=self._t("log_frame"))
@@ -444,11 +458,13 @@ class NFCURLOpener:
                 self._monitor.deleteObserver(self._handler)
             except Exception:
                 pass
-        self._monitor = None
-        self._handler = None
+        self._monitor      = None
+        self._handler      = None
+        self._current_card = None
 
         self._btn_start.config(state="normal")
         self._btn_stop.config(state="disabled")
+        self._btn_erase.config(state="disabled")
         self._set_status("status_inactive", "#888888")
         self._reader_lbl.config(text="")
         self._log(self._t("msg_stopped"), "info")
@@ -463,8 +479,10 @@ class NFCURLOpener:
             data, sw1, sw2 = conn.transmit([0xFF, 0xCA, 0x00, 0x00, 0x00])
             if sw1 == 0x90 and sw2 == 0x00:
                 uid_str = toHexString(data)
+                self._current_card = card
                 self.root.after(0, lambda: self._log(self._t("msg_tag_uid", uid=uid_str), "info"))
                 self.root.after(0, lambda: self._set_status("status_on_reader", "#0055cc"))
+                self.root.after(0, lambda: self._btn_erase.config(state="normal"))
 
                 url = self._read_ndef_url(conn)
                 if url:
@@ -478,8 +496,10 @@ class NFCURLOpener:
             self.root.after(0, lambda e=e: self._log(self._t("msg_read_err", e=e), "error"))
 
     def _on_card_removed(self):
+        self._current_card = None
         self._log(self._t("msg_tag_removed"), "info")
         self._set_status("status_waiting", "#009900")
+        self._btn_erase.config(state="disabled")
 
     def _read_ndef_url(self, conn) -> str | None:
         raw = []
@@ -496,6 +516,30 @@ class NFCURLOpener:
             self.root.after(0, lambda e=e: self._log(self._t("msg_ndef_err", e=e), "warning"))
             return None
         return parse_ndef_url(raw) if raw else None
+
+    def _erase_tag(self):
+        if self._current_card is None:
+            self._log(self._t("msg_erase_no_tag"), "warning")
+            return
+        threading.Thread(target=self._erase_tag_worker, daemon=True).start()
+
+    def _erase_tag_worker(self):
+        try:
+            conn = self._current_card.createConnection()
+            conn.connect()
+            # Write empty NDEF: TLV type 0x03, length 3, empty NDEF record (0xD0 0x00 0x00), terminator 0xFE
+            page4 = [0xFF, 0xD6, 0x00, 0x04, 0x04, 0x03, 0x03, 0xD0, 0x00]
+            page5 = [0xFF, 0xD6, 0x00, 0x05, 0x04, 0x00, 0xFE, 0x00, 0x00]
+            _, sw1, sw2 = conn.transmit(page4)
+            if sw1 != 0x90 or sw2 != 0x00:
+                raise RuntimeError(f"SW={sw1:02X}{sw2:02X}")
+            _, sw1, sw2 = conn.transmit(page5)
+            if sw1 != 0x90 or sw2 != 0x00:
+                raise RuntimeError(f"SW={sw1:02X}{sw2:02X}")
+            conn.disconnect()
+            self.root.after(0, lambda: self._log(self._t("msg_erase_ok"), "success"))
+        except Exception as e:
+            self.root.after(0, lambda e=e: self._log(self._t("msg_erase_err", e=e), "error"))
 
     def _open_url(self, url: str):
         try:
