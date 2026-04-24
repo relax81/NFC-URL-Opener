@@ -90,3 +90,7 @@ build_exe.bat       — builds standalone EXE with PyInstaller
 ## License
 
 MIT
+
+---
+
+*Vibe coded with [Claude Code](https://claude.ai/code)*
